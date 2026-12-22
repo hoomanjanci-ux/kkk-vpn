@@ -1,0 +1,34 @@
+name: Verify and mirror KKK VPN 1.0.19
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify all installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > SHA256SUMS <<'SUMS'
+          1e524b6a10a9ce0405bd71e1a61a52db5cc9e4934f9dc764dbd5373f34a9d2f1  KKK-VPN-Android-old-phones.apk
+          5ef72397d29efeca290291817e912c14c7f3a72071a0505b38e9249229d3f273  KKK-VPN-Android-universal.apk
+          f52bf135cf6995c7b1a33384f8c2b8135dabcabad338eee1b206eec08ca46924  KKK-VPN-Android.apk
+          57c64af8db8f3844debd2970d3e6022873b13fd1e1e34bca19757f17f9bdba0a  KKK-VPN-Windows-Setup.exe
+          SUMS
+          while read -r hash file; do
+            curl --fail --silent --show-error --retry 3 --max-time 180 "https://kkkvpn.vercel.app/dl/$file" -o "$file"
+          done < SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish only the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/493113414 --jq '.tag_name + ":" + (.draft|tostring)')" = 'v1.0.19:true'
+          gh release upload v1.0.19 *.apk *.exe --repo "$GITHUB_REPOSITORY" --clobber
+          gh api repos/$GITHUB_REPOSITORY/releases/493113414 --jq '.assets[] | (.digest|ltrimstr("sha256:"))+"  "+.name' | sort > uploaded
+          sort SHA256SUMS | diff - uploaded
+          gh release edit v1.0.19 --repo "$GITHUB_REPOSITORY" --draft=false --latest
